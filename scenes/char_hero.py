@@ -165,7 +165,9 @@ def jacket_off(c):
         return 0.020 + 0.010 * sstep(0.10, 0.20, t)
     chest = sstep(1.05, 1.30, c.z) * (1 - sstep(1.40, 1.47, c.z))
     return 0.018 + 0.012 * chest + 0.012 * (1 - sstep(HEM, HEM + 0.07, c.z))   # грудь шире, полы чуть расходятся
-jacket = region("SM_Char_Hero_Jacket", lambda c: HEM < c.z < 1.465 and not is_hand(c), jacket_off, M_UNI, smooth_it=8)
+JACKET_TOP = float(os.environ.get("JACKET_TOP", "1.465"))
+NECK_V = float(os.environ.get("JACKET_NECK_V", "9"))   # спереди вырез под капюшон: всё выше этой z при y<0
+jacket = region("SM_Char_Hero_Jacket", lambda c: HEM < c.z < JACKET_TOP and not (c.z > NECK_V and c.y < -0.02) and not is_hand(c), jacket_off, M_UNI, smooth_it=8)
 def pants_off(c):
     baggy = sstep(0.17, 0.27, c.z) * (1 - sstep(0.80, 0.90, c.z))
     return 0.016 + 0.022 * baggy + 0.010 * (1 - sstep(ANK, ANK + 0.05, c.z))
