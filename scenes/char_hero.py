@@ -352,7 +352,7 @@ def hood_ring(s, phi):
     front = max(0.0, math.cos(phi)); back = max(0.0, -math.cos(phi))
     rx = 0.150 - 0.088 * s + 0.030 * math.sin(math.pi * s)
     ry = 0.118 - 0.060 * s + 0.026 * math.sin(math.pi * s)
-    z = 1.405 + 0.105 * s - 0.035 * front ** 4 * (1 - s) ** 1.2 + 0.030 * back * s
+    z = 1.405 + float(os.environ.get('HOOD_RISE', '0.105')) * s - 0.035 * front ** 4 * (1 - s) ** 1.2 + 0.030 * back * s
     fold = 0.010 * (1 - abs(math.sin(4.5 * phi + 1.2 * s))) * math.sin(math.pi * min(1, s * 1.2 + 0.1)) + 0.004 * math.sin(4 * phi + 1.3)
     r = 1 + fold / 0.1
     return Vector((math.sin(phi) * rx * r, -math.cos(phi) * ry * r + 0.012, z + 0.010 * math.sin(6 * phi) * s))
