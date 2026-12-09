@@ -289,7 +289,7 @@ def scalp(theta, phi):
     n = Vector((math.sin(theta) * math.sin(phi), -math.sin(theta) * math.cos(phi), math.cos(theta)))
     return head_shape(n) + (head_shape(n) - HEAD_C).normalized() * cap_off(n.z), (head_shape(n) - HEAD_C).normalized()
 
-def lock(bm, base, dirv, bend, L, w, sides=5, steps=7):
+def lock(bm, base, dirv, bend, L, w, sides=5, steps=7, flat=0.55):
     """изогнутая прядь-клин: сечение — сплюснутый многоугольник, сужается к кончику."""
     pts = [base + dirv * L * t + bend * L * 0.35 * t * t for t in [i / steps for i in range(steps + 1)]]
     rings = []
@@ -303,7 +303,7 @@ def lock(bm, base, dirv, bend, L, w, sides=5, steps=7):
         ring = []
         for k in range(sides):
             a = 2 * math.pi * k / sides
-            ring.append(bm.verts.new(p + Bv * math.cos(a) * rw + Nv * math.sin(a) * rw * 0.55))
+            ring.append(bm.verts.new(p + Bv * math.cos(a) * rw + Nv * math.sin(a) * rw * flat))
         rings.append(ring)
     for i in range(len(rings) - 2):
         A, C = rings[i], rings[i + 1]
@@ -458,7 +458,7 @@ def lineset(name, thick, taper_min, **sel):
     st.color = lin((0.165, 0.10, 0.10)); st.thickness = thick; st.caps = "ROUND"
     st.chaining = "PLAIN"; st.use_same_object = False
     tm = st.thickness_modifiers.new("taper", "ALONG_STROKE"); tm.mapping = "CURVE"
-    tm.value_min = taper_min; tm.value_max = 1.0
+    tm.value_min = taper_min; tm.value_max = 1.0; tm.blend = "MULTIPLY"   # умножать, а не заменять толщину
     pts = tm.curve.curves[0].points; pts[0].location = (0, 0); pts[1].location = (1, 0); pts.new(0.5, 1.0); tm.curve.update()
     nm = st.geometry_modifiers.new("hand", "PERLIN_NOISE_1D"); nm.frequency = 6; nm.amplitude = 0.5
     return ls
