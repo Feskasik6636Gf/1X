@@ -23,6 +23,10 @@ on:
         description: "Шумодав (1/0). Для аниме-заливки — 0"
         required: false
         default: "1"
+      post:
+        description: "Пост-обработка tools/post.py (1/0)"
+        required: false
+        default: "0"
 
 env:
   BLENDER_VERSION: "5.3.1"
@@ -62,8 +66,10 @@ jobs:
           FRAMES: ${{ inputs.frames || '1-48' }}
           SAMPLES: ${{ inputs.samples || '32' }}
           RENDER_DENOISE: ${{ inputs.denoise || '1' }}
+          POST: ${{ inputs.post || '0' }}
         run: |
           ~/blender/blender --version | head -1
+          python3 -m pip install -q pillow numpy
           mkdir -p out && export SAVE_BLEND="$PWD/out/scene.blend"
           bash tools/render.sh ~/blender/blender "scenes/$SCENE" "$ENGINE" "$FRAMES" "$SAMPLES" out
 

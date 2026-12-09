@@ -8,6 +8,9 @@ if [[ "$FRAMES" == *-* ]]; then START="${FRAMES%-*}"; END="${FRAMES#*-}"; else S
 if [[ "$SCENE" == *.blend ]]; then ARGS=("$SCENE" --python tools/apply_settings.py)
 else ARGS=(--factory-startup --python "$SCENE" --python tools/apply_settings.py); fi
 "$BL" -b "${ARGS[@]}" -o "$OUT/frames/f_####" -F PNG -s "$START" -e "$END" -a
+if [[ "${POST:-0}" == "1" ]]; then  # пост-обработка поверх исходных кадров
+  python3 "$(dirname "$0")/post.py" "$OUT/frames" "$OUT/frames_post" && mv "$OUT/frames" "$OUT/frames_raw" && mv "$OUT/frames_post" "$OUT/frames"
+fi
 if [[ "$START" != "$END" ]]; then
   FPS=$("$BL" -b "${ARGS[@]}" --python-expr "import bpy;print('FPS=',bpy.context.scene.render.fps)" 2>/dev/null | grep -o 'FPS= [0-9]*' | awk '{print $2}' || echo 24)
   ffmpeg -y -loglevel error -framerate "${FPS:-24}" -start_number "$START" -i "$OUT/frames/f_%04d.png" \

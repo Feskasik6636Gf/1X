@@ -52,7 +52,13 @@ def toon(name, lit, shade, tex=None, deep=None):
     # dot ∈[-1,1] → [0,1]
     mp = N.new("ShaderNodeMapRange"); mp.inputs["From Min"].default_value = -1.0
     Lk.new(dot.outputs["Value"], mp.inputs["Value"]); Lk.new(mp.outputs["Result"], ramp.inputs["Fac"])
-    col = ramp.outputs["Color"]
+    # мягкий «живописный» градиент поверх ступеней (как в референсе)
+    sm = N.new("ShaderNodeMapRange"); sm.interpolation_type = "SMOOTHSTEP"
+    sm.inputs["From Min"].default_value = -0.4; sm.inputs["To Min"].default_value = 0.86; sm.inputs["To Max"].default_value = 1.06
+    Lk.new(dot.outputs["Value"], sm.inputs["Value"])
+    grad = N.new("ShaderNodeMix"); grad.data_type = "RGBA"; grad.blend_type = "MULTIPLY"; grad.inputs["Factor"].default_value = 1.0
+    Lk.new(ramp.outputs["Color"], grad.inputs[6]); Lk.new(sm.outputs["Result"], grad.inputs[7])
+    col = grad.outputs[2]
     if tex:
         ti = N.new("ShaderNodeTexImage"); ti.image = bpy.data.images.load(tex)
         ti.extension = "EXTEND"
@@ -60,7 +66,7 @@ def toon(name, lit, shade, tex=None, deep=None):
         # тон кожи берём из текстуры, свет/тень — множителем
         lum = N.new("ShaderNodeMix"); lum.data_type = "RGBA"; lum.blend_type = "DIVIDE"
         lum.inputs["Factor"].default_value = 1.0
-        Lk.new(ramp.outputs["Color"], lum.inputs[6]); lum.inputs[7].default_value = (*lit, 1)
+        Lk.new(grad.outputs[2], lum.inputs[6]); lum.inputs[7].default_value = (*lit, 1)
         mul = N.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"
         mul.inputs["Factor"].default_value = 1.0
         Lk.new(ti.outputs["Color"], mul.inputs[6]); Lk.new(lum.outputs[2], mul.inputs[7])
@@ -82,13 +88,13 @@ def outline_mat():
     m.use_backface_culling = True
     return m
 
-M_SKIN = toon("MAT_Skin_Toon_Peach", (0.98, 0.85, 0.75), (0.86, 0.62, 0.58), deep=(0.66, 0.44, 0.48))
-M_FACE = toon("MAT_Skin_Toon_Face", (0.98, 0.85, 0.75), (0.86, 0.62, 0.58), tex=FACE_TEX, deep=(0.70, 0.50, 0.52))
-M_HAIR = toon("MAT_Hair_Toon_Pink", (0.93, 0.62, 0.70), (0.70, 0.40, 0.56), deep=(0.48, 0.26, 0.42))
-M_UNDER = toon("MAT_Hair_Toon_Undercut", (0.22, 0.16, 0.18), (0.14, 0.10, 0.13))
-M_UNI = toon("MAT_Fabric_Toon_Uniform_Navy", (0.16, 0.19, 0.36), (0.09, 0.10, 0.22), deep=(0.06, 0.06, 0.15))
+M_SKIN = toon("MAT_Skin_Toon_Peach", (0.97, 0.85, 0.77), (0.76, 0.60, 0.66), deep=(0.58, 0.44, 0.54))
+M_FACE = toon("MAT_Skin_Toon_Face", (0.97, 0.85, 0.77), (0.76, 0.60, 0.66), tex=FACE_TEX, deep=(0.62, 0.47, 0.56))
+M_HAIR = toon("MAT_Hair_Toon_Pink", (0.76, 0.56, 0.69), (0.52, 0.36, 0.52), deep=(0.36, 0.23, 0.38))
+M_UNDER = toon("MAT_Hair_Toon_Undercut", (0.24, 0.17, 0.19), (0.15, 0.10, 0.13))
+M_UNI = toon("MAT_Fabric_Toon_Uniform_Navy", (0.21, 0.23, 0.42), (0.13, 0.14, 0.29), deep=(0.09, 0.09, 0.20))
 M_PANTS = toon("MAT_Fabric_Toon_Pants_Navy", (0.14, 0.16, 0.30), (0.08, 0.09, 0.19), deep=(0.05, 0.05, 0.13))
-M_HOOD = toon("MAT_Fabric_Toon_Hood_Red", (0.86, 0.16, 0.14), (0.58, 0.07, 0.10), deep=(0.38, 0.04, 0.08))
+M_HOOD = toon("MAT_Fabric_Toon_Hood_Red", (0.85, 0.20, 0.18), (0.58, 0.10, 0.16), deep=(0.40, 0.06, 0.12))
 M_GOLD = toon("MAT_Metal_Toon_Button_Gold", (1.0, 0.80, 0.35), (0.72, 0.48, 0.18))
 M_SHOE = toon("MAT_Leather_Toon_Shoe_Red", (0.82, 0.14, 0.14), (0.55, 0.06, 0.09))
 M_SOLE = toon("MAT_Rubber_Toon_Sole_White", (0.96, 0.95, 0.93), (0.72, 0.72, 0.78))
@@ -96,6 +102,7 @@ M_BELT = toon("MAT_Leather_Toon_Belt_Black", (0.12, 0.11, 0.13), (0.06, 0.06, 0.
 M_INK = outline_mat()
 
 def add_outline(o, thick=0.0045):
+    return o  # v2: все линии рисует Freestyle (hull перекрывал бы внутренние штрихи)
     """Inverted hull (anime-style): solidify наружу + флип нормалей, материал-обводка."""
     o.data.materials.append(M_INK)
     sol = o.modifiers.new("OUTLINE", "SOLIDIFY")
@@ -189,8 +196,9 @@ def head_shape(p):
     """единичная сфера → аниме-голова: сужение челюсти к подбородку, плоские виски."""
     x, y, z = p
     if z < 0:
-        t = -z
-        x *= 1 - 0.36 * t ** 1.8
+        z *= 0.90  # короче челюсть
+        t = -z / 0.90
+        x *= 1 - 0.30 * t ** 2.0
         y *= 1 - 0.22 * t ** 1.4
         y -= 0.12 * t ** 2  # подбородок чуть вперёд
     else:
@@ -217,38 +225,71 @@ for s in (1, -1):  # уши
 def hair_dir_ok(n):
     return n.z > 0.32 - 0.25 * max(0.0, n.y)  # спереди линия волос выше, сзади ниже
 
-bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=32, radius=1.0)
-kill = [vt for vt in bm.verts if not (vt.co.z > (-0.15 + 0.55 * (-vt.co.y) if vt.co.y < -0.35 else -0.15 - 0.85 * max(0.0, vt.co.y)))]
-bmesh.ops.delete(bm, geom=kill, context="VERTS")
-for vt in bm.verts:
-    n = vt.co.copy(); vt.co = head_shape(n * 1.0) + (head_shape(n) - HEAD_C).normalized() * 0.006
+def hairline(phi):  # phi=0 — спереди; гладкая линия волос
+    c, b = max(0.0, math.cos(phi)), max(0.0, -math.cos(phi))
+    saw = abs(((phi / (2 * math.pi) * 34) % 1.0) - 0.5) * 2  # зубцы чёлки
+    return -0.10 + 0.56 * c ** 1.5 - 0.65 * b - 0.13 * c ** 2 * (1 - saw) ** 1.5
+def cap_off(z):
+    return 0.006 + 0.030 * max(0.0, z) ** 1.6
+NU, NV = 128, 40
+bm = bmesh.new(); grid = []
+for iu in range(NU):
+    phi = 2 * math.pi * iu / NU; zh = hairline(phi); row = []
+    for iv in range(NV + 1):
+        z = zh + (0.999 - zh) * (iv / NV) ** 0.9
+        r = math.sqrt(max(0.0, 1 - z * z)); n = Vector((math.sin(phi) * r, -math.cos(phi) * r, z))
+        row.append(bm.verts.new(head_shape(n) + (head_shape(n) - HEAD_C).normalized() * cap_off(z)))
+    grid.append(row)
+for iu in range(NU):
+    a, b = grid[iu], grid[(iu + 1) % NU]
+    for iv in range(NV):
+        bm.faces.new((a[iv], b[iv], b[iv + 1], a[iv + 1]))
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
 me = bpy.data.meshes.new("SM_Char_Hero_Hair_Cap"); bm.to_mesh(me); bm.free()
 cap = bpy.data.objects.new("SM_Char_Hero_Hair_Cap", me); sc.collection.objects.link(cap)
 cap.data.materials.append(M_HAIR); cap.data.materials.append(M_UNDER)
 for p in cap.data.polygons:
     n = (p.center - HEAD_C); n = Vector((n.x / HEAD_S.x, n.y / HEAD_S.y, n.z / HEAD_S.z))
-    if n.z < 0.12: p.material_index = 1  # тёмный андеркат по бокам и сзади
+    if n.z < 0.30: p.material_index = 1  # тёмный андеркат по бокам и сзади
 finish(cap, None, thick=0.003)
 
 bm = bmesh.new()
-gold = math.pi * (3 - math.sqrt(5)); N_S = 260
+gold = math.pi * (3 - math.sqrt(5)); N_S = 520
 for i in range(N_S):
     z = 1 - (i / (N_S - 1)) * 1.1
-    if z < 0.12: break
+    if z < 0.26: break
     rr = math.sqrt(max(0, 1 - z * z)); th = gold * i
     n = Vector((math.cos(th) * rr, math.sin(th) * rr, z))
-    if n.y < -0.45 and n.z < 0.62: continue  # открытый лоб
-    base = head_shape(n * 0.97)
+    if n.y < -0.40 and n.z < 0.47: continue  # открытый лоб
+    base = head_shape(n * 0.97) + (head_shape(n) - HEAD_C).normalized() * cap_off(n.z)
     outward = (base - HEAD_C).normalized()
     up = Vector((0, 0, 1))
-    dirv = (outward * (0.95 - 0.5 * z) + up * (0.35 + 0.5 * z) + Vector((0, 0.06, 0))).normalized()
-    dirv = (dirv + Vector((random.uniform(-.18, .18), random.uniform(-.12, .12), random.uniform(-.05, .1)))).normalized()
-    length = random.uniform(0.045, 0.075) * (0.8 + 0.3 * z)
-    rad = random.uniform(0.020, 0.028)
+    # сверху — вверх, на висках — наружу (широкий круглый силуэт как в референсе)
+    w_out = 0.25 + 0.95 * (1 - z)
+    dirv = (outward * w_out + up * (0.55 + 0.45 * z) + Vector((0, 0.08, 0))).normalized()
+    dirv = (dirv + Vector((random.uniform(-.16, .16), random.uniform(-.10, .10), random.uniform(-.04, .08)))).normalized()
+    length = random.uniform(0.040, 0.070) * (1.15 - 0.35 * z)
+    rad = random.uniform(0.013, 0.020)
     mat = dirv.to_track_quat("Z", "Y").to_matrix().to_4x4()
-    sides = random.choice((4, 5))
-    res = bmesh.ops.create_cone(bm, cap_ends=True, segments=sides, radius1=rad, radius2=0.0, depth=length,
-                                matrix=Matrix.Translation(base + dirv * length * 0.45) @ mat)
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=random.choice((4, 5)), radius1=rad, radius2=0.0, depth=length,
+                          matrix=Matrix.Translation(base + dirv * length * 0.45) @ mat)
+# чёлка: ряд прядей по линии волос, закрывает край шапки, торчит вверх-вперёд
+for j in range(13):
+    t = -1 + 2 * j / 12
+    ang = t * 1.05
+    n = Vector((math.sin(ang) * 0.82, -math.cos(ang) * 0.82, 0.55 + 0.06 * abs(t))).normalized()
+    base = head_shape(n * 0.99)
+    dirv = (Vector((0.35 * math.sin(ang), -0.42, 0.85)) + Vector((random.uniform(-.1, .1), 0, 0))).normalized()
+    length = random.uniform(0.05, 0.075); rad = random.uniform(0.017, 0.022)
+    mat = dirv.to_track_quat("Z", "Y").to_matrix().to_4x4()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=4, radius1=rad, radius2=0.0, depth=length,
+                          matrix=Matrix.Translation(base + dirv * length * 0.38) @ mat)
+    if j % 2 == 0 and abs(t) < 0.85:
+        d2 = (Vector((0.5 * math.sin(ang), -0.85, -0.25)) + Vector((random.uniform(-.15, .15), 0, random.uniform(-.1, .1)))).normalized()
+        l2 = random.uniform(0.030, 0.045)
+        m2 = d2.to_track_quat("Z", "Y").to_matrix().to_4x4()
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=4, radius1=0.016, radius2=0.0, depth=l2,
+                              matrix=Matrix.Translation(base + Vector((0, 0.004, 0.006)) + d2 * l2 * 0.4) @ m2)
 me = bpy.data.meshes.new("SM_Char_Hero_Hair_Spikes"); bm.to_mesh(me); bm.free()
 spikes = bpy.data.objects.new("SM_Char_Hero_Hair_Spikes", me); sc.collection.objects.link(spikes)
 finish(spikes, M_HAIR, smooth=False, thick=0.003)
@@ -257,16 +298,18 @@ finish(spikes, M_HAIR, smooth=False, thick=0.003)
 bm = bmesh.new()
 bmesh.ops.create_circle(bm, segments=1, radius=1)  # заглушка, ниже заменим
 bm.free()
-bpy.ops.mesh.primitive_torus_add(location=(0, 0.012, 1.445), major_radius=0.080, minor_radius=0.048,
+bpy.ops.mesh.primitive_torus_add(location=(0, 0.012, 1.445), major_radius=0.076, minor_radius=0.042,
                                  major_segments=48, minor_segments=16)
 hood = bpy.context.object; hood.name = "SM_Char_Hero_Hood_Collar"
-hood.scale = (1.22, 1.12, 1.05)
+hood.scale = (1.16, 1.10, 1.2)
 for vt in hood.data.vertices:  # складки ткани и подъём сзади
     a = math.atan2(vt.co.y, vt.co.x)
-    vt.co.z += 0.010 * math.sin(a * 5) + (0.022 if vt.co.y > 0 else 0.0) * max(0, vt.co.y / 0.1)
+    k = 1 + 0.025 * math.sin(a * 7 + 1.0) + 0.015 * math.sin(a * 3)
+    vt.co.x *= k; vt.co.y *= k
+    vt.co.z += 0.008 * math.sin(a * 5) + 0.03 * max(0, vt.co.y / 0.1)
 finish(hood, M_HOOD, thick=0.004)
 bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=1, location=(0, 0.10, 1.40))
-hb = bpy.context.object; hb.name = "SM_Char_Hero_Hood_Back"; hb.scale = (0.14, 0.07, 0.10)
+hb = bpy.context.object; hb.name = "SM_Char_Hero_Hood_Back"; hb.scale = (0.12, 0.06, 0.08)
 finish(hb, M_HOOD, thick=0.004)
 
 # ---------- пуговицы: лучом на поверхность куртки ----------
@@ -278,9 +321,44 @@ for i, z in enumerate((1.30, 1.18, 1.06)):
         b = bpy.context.object; b.name = f"SM_Char_Hero_Button_{i+1:02d}"; b.scale.y = 0.6
         finish(b, M_GOLD, thick=0.002)
 
+# ---------- нос (объёмный: даёт тень на одной стороне, как в рисовке) ----------
+def face_front(z):
+    zu = (z - HEAD_C.z) / HEAD_S.z
+    return head_shape(Vector((0.0, -math.sqrt(max(0.0, 1 - zu * zu)), zu)))
+top, mid, tip = face_front(1.612), face_front(1.592), face_front(1.578)
+verts = [top + Vector((0, 0.002, 0)), tip + Vector((0, -0.0075, 0.001)),
+         tip + Vector((0.0062, 0.001, -0.002)), tip + Vector((-0.0062, 0.001, -0.002)),
+         mid + Vector((0.006, 0.002, 0)), mid + Vector((-0.006, 0.002, 0))]
+faces = [(0, 1, 4), (0, 5, 1), (1, 2, 4), (1, 5, 3), (1, 3, 2)]
+me = bpy.data.meshes.new("SM_Char_Hero_Nose"); me.from_pydata(verts, [], faces); me.update()
+nose = bpy.data.objects.new("SM_Char_Hero_Nose", me); sc.collection.objects.link(nose)
+finish(nose, M_SKIN, smooth=False)
+
+# ---------- Freestyle: рисованная обводка разной толщины ----------
+sc.render.use_freestyle = True
+sc.render.line_thickness_mode = "RELATIVE"
+vl = sc.view_layers[0]; vl.use_freestyle = True
+fs = vl.freestyle_settings; fs.crease_angle = math.radians(128)
+for ls in list(fs.linesets): fs.linesets.remove(ls)
+def lineset(name, thick, **sel):
+    ls = fs.linesets.new(name); ls.select_by_visibility = True
+    for k in ("select_silhouette", "select_border", "select_crease", "select_contour", "select_external_contour"):
+        setattr(ls, k, sel.get(k, False))
+    st = bpy.data.linestyles.new("LS_" + name); ls.linestyle = st
+    st.color = (0.17, 0.09, 0.09); st.thickness = thick; st.caps = "ROUND"
+    st.chaining = "PLAIN"; st.use_same_object = False
+    tm = st.thickness_modifiers.new("taper", "ALONG_STROKE")
+    tm.mapping = "CURVE"; tm.value_min = 0.35; tm.value_max = 1.0
+    cm = tm.curve; pts = cm.curves[0].points
+    pts[0].location = (0, 0.35); pts[1].location = (1, 0.35); pts.new(0.5, 1.0); cm.update()
+    nm = st.geometry_modifiers.new("hand", "PERLIN_NOISE_1D"); nm.frequency = 8; nm.amplitude = 0.6
+    return ls
+lineset("Outer", 3.4, select_silhouette=True, select_border=True, select_external_contour=True, select_contour=True)
+lineset("Inner", 1.7, select_crease=True)
+
 # ---------- окружение / камеры ----------
 w = bpy.data.worlds.new("World"); sc.world = w; w.use_nodes = True
-w.node_tree.nodes["Background"].inputs["Color"].default_value = (0.60, 0.63, 0.70, 1)
+w.node_tree.nodes["Background"].inputs["Color"].default_value = (0.55, 0.60, 0.66, 1)
 bpy.ops.mesh.primitive_circle_add(vertices=48, radius=0.32, fill_type="NGON", location=(0, -0.02, 0.001))
 sh = bpy.context.object; sh.name = "SM_Env_Shadow_Blob"
 ms = bpy.data.materials.new("MAT_Shadow_Blob"); ms.use_nodes = True
@@ -292,7 +370,7 @@ target = bpy.data.objects.new("EMP_Cam_Target", None); target.location = (0, 0, 
 face_t = bpy.data.objects.new("EMP_Cam_Face", None); face_t.location = (0, 0, 1.64); C_CAM.objects.link(face_t)
 views = [("Front", (0, -3.3, 1.0), target, 50), ("ThreeQuarter", (2.1, -2.6, 1.15), target, 50),
          ("Side", (3.3, 0, 1.0), target, 50), ("Back", (0, 3.3, 1.0), target, 50),
-         ("Face", (0.30, -1.10, 1.66), face_t, 85)]
+         ("Face", (0.28, -1.05, 1.60), face_t, 85)]
 for i, (nm, loc, tgt, lens) in enumerate(views):
     cd = bpy.data.cameras.new(f"CAM_Hero_{nm}_01"); cd.lens = lens
     cam = bpy.data.objects.new(cd.name, cd); cam.location = loc; C_CAM.objects.link(cam)
