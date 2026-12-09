@@ -2,3 +2,4 @@ out/
 *.blend1
 __pycache__/
 screens/
+renders/
