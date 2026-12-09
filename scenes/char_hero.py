@@ -1,4 +1,4 @@
-"""Персонаж в аниме-стиле (фан-копия героя из референс-ролика), v3.
+"""Персонаж в аниме-стиле (фан-копия героя из референс-ролика), v6: тело — CC0 базовый меш Blender Studio.
 Навыки blender-skills: blender-director → character-artist (пропорции ~7 голов, плечи ≈1.4× бёдер)
 → anime-style (cel 2 тона с жёсткой границей, линии) → складки капюшона процедурно
 → materials → lighting (тёплый ключ, сиреневые тени, контровой rim) → rendering (Freestyle-линии).
@@ -118,81 +118,64 @@ def skin_mesh(name, pts, edges, radii, subdiv=2):
     bpy.ops.object.modifier_apply(modifier="SKIN"); bpy.ops.object.modifier_apply(modifier="SUBD"); o.select_set(False)
     return o
 
-# ================= тело: атлетичный подросток =================
 class Skel:
     def __init__(s): s.P, s.E, s.R = [], [], []
     def v(s, p, r, parent=None):
         s.P.append(Vector(p)); s.R.append(r); i = len(s.P) - 1
         if parent is not None: s.E.append((parent, i))
         return i
+
+# ================= тело: базовый меш Blender Studio (CC0) → одежда регионами =================
+BASE = os.path.join(ROOT, "assets", "base", "base_body_male_stylized.blend")
+if not os.path.exists(BASE): BASE = os.path.join(os.getcwd(), "assets", "base", "base_body_male_stylized.blend")
+with bpy.data.libraries.load(BASE) as (_fr, _to): _to.meshes = _fr.meshes[:1]   # в файле один меш
+BASE_ME = _to.meshes[0]
+EL = Vector((0.29, 0.0, 1.14)); WR = Vector((0.392, 0.011, 0.975)); FD = (WR - EL).normalized()
+SH = Vector((0.205, 0.02, 1.375))
 def arm(sgn):
-    sh = Vector((0.238 * sgn, 0.005, 1.300)); el = Vector((0.318 * sgn, 0.035, 1.065)); wr = Vector((0.378 * sgn, -0.005, 0.860))
-    return sh, el, wr
-B = Skel()
-pel = B.v((0, 0.00, 0.92), (0.150, 0.105))
-wai = B.v((0, 0.005, 1.035), (0.112, 0.085), pel)
-che = B.v((0, -0.012, 1.190), (0.180, 0.120), wai)
-upc = B.v((0, 0.000, 1.290), (0.188, 0.106), che)
-B.v((0, 0.010, 1.390), (0.070, 0.064), upc)
-B.v((0, 0.050, 0.875), (0.120, 0.075), pel)                    # ягодицы
-for s in (1, -1):
-    sh, el, wr = arm(s)
-    a = B.v(sh, (0.082, 0.074), upc)                           # дельта
-    m = B.v((sh + el) / 2, (0.066, 0.064), a)
-    e = B.v(el, (0.060, 0.058), m)
-    f = B.v(el + (wr - el) * 0.55, (0.064, 0.062), e)
-    B.v(wr, (0.070, 0.068), f)                                  # широкая манжета
-    h = B.v((0.092 * s, 0.000, 0.850), (0.118, 0.112), pel)
-    t = B.v((0.102 * s, -0.008, 0.660), (0.115, 0.110), h)
-    k = B.v((0.106 * s, -0.012, 0.485), (0.106, 0.102), t)
-    c = B.v((0.110 * s, 0.000, 0.330), (0.098, 0.095), k)       # свободная штанина
-    B.v((0.112 * s, 0.006, 0.235), (0.082, 0.080), c)           # собрана над ботинком (закрывает верх кеда)
-body = skin_mesh("SM_Char_Hero_Body", B.P, B.E, B.R)
-body.data.materials.append(M_UNI); body.data.materials.append(M_PANTS)
-for p_ in body.data.polygons:
-    if p_.center.z < 0.872 and abs(p_.center.x) < 0.30: p_.material_index = 1
-finish(body, None)
+    return (Vector((SH.x * sgn, SH.y, SH.z)), Vector((0.313 * sgn, 0.027, 1.154)), Vector((WR.x * sgn, WR.y, WR.z)))
+def is_hand(c):
+    a = Vector((abs(c.x), c.y, c.z))
+    return a.x > 0.25 and (a - EL).dot(FD) > 0.212
+def sstep(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
 
-# ремень: ровное кольцо по сечению тела (лучи к оси), сидит без зазора
-NB = 72; bm = bmesh.new(); ringz = []
-for zz in (0.855, 0.889):
-    row = []
-    for j in range(NB):
-        a = 2 * math.pi * j / NB; dirv = Vector((math.sin(a), -math.cos(a), 0))
-        hit, loc, nrm, *_ = body.ray_cast(Vector((0, 0.01, zz)), dirv)   # изнутри наружу: руки не задевает
-        row.append(bm.verts.new(loc + dirv * 0.007))
-    ringz.append(row)
-for j in range(NB):
-    bm.faces.new((ringz[0][j], ringz[0][(j + 1) % NB], ringz[1][(j + 1) % NB], ringz[1][j]))
-belt = obj_from_bm(bm, "SM_Char_Hero_Belt")
-sol = belt.modifiers.new("THICK", "SOLIDIFY"); sol.thickness = 0.004
-finish(belt, M_BELT)
-hit, loc, nrm, *_ = body.ray_cast(Vector((0, -1, 0.872)), Vector((0, 1, 0)))
-bpy.ops.mesh.primitive_cube_add(size=1, location=loc + Vector((0, -0.010, 0)))
-bk = bpy.context.object; bk.name = "SM_Char_Hero_Belt_Buckle"; bk.scale = (0.040, 0.008, 0.030)
-finish(bk, M_SILV, smooth=False)
+def region(name, keep, offset, mat=None, smooth_it=0):
+    """копия базового тела: только грани keep(center), вершины сдвинуты по нормали на offset(co)."""
+    bm = bmesh.new(); bm.from_mesh(BASE_ME)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if not keep(f.calc_center_median())], context="FACES")
+    inner = [v for v in bm.verts if not v.is_boundary]
+    for _ in range(smooth_it):                                 # ткань без анатомических бугров (край не трогаем)
+        bmesh.ops.smooth_vert(bm, verts=inner, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bm.normal_update()
+    for v in bm.verts: v.co = v.co + v.normal * offset(v.co)
+    o = obj_from_bm(bm, name)
+    if mat: o.data.materials.append(mat)
+    for p in o.data.polygons: p.use_smooth = True
+    sub = o.modifiers.new("SUBD", "SUBSURF"); sub.levels = sub.render_levels = 1
+    bpy.context.view_layer.objects.active = o
+    for md in list(o.modifiers): bpy.ops.object.modifier_apply(modifier=md.name)   # ray_cast штрихов — по итоговой форме
+    to_col(o); return o
 
-# кисти: выходят из манжеты без зазора, 4 пальца + большой
-for s in (1, -1):
-    sh, el, wr = arm(s)
-    d = (wr - el).normalized(); fw = Vector((0, -1, 0)); side = d.cross(fw).normalized()
-    H = Skel()
-    w0 = H.v(wr - d * 0.035, (0.034, 0.030))
-    pa = H.v(wr + d * 0.045, (0.040, 0.022), w0)
-    kn = H.v(wr + d * 0.095, (0.042, 0.018), pa)
-    for i, off in enumerate((-0.027, -0.009, 0.009, 0.026)):
-        base = wr + d * 0.100 + fw * off
-        mid = H.v(base + d * 0.035 + fw * off * 0.15, (0.0105, 0.0105), kn)
-        H.v(base + d * (0.065 - 0.006 * abs(i - 1.5)) + side * 0.010 * s, (0.0090, 0.0090), mid)
-    tb = H.v(wr + d * 0.040 + fw * 0.032, (0.013, 0.013), pa)
-    H.v(wr + d * 0.080 + fw * 0.040 + side * 0.006 * s, (0.010, 0.010), tb)
-    hand = skin_mesh("SM_Char_Hero_Hand_" + ("L" if s > 0 else "R"), H.P, H.E, H.R, subdiv=2)
-    hand.data.transform(Matrix.Translation(wr) @ Matrix.Scale(1.3, 4) @ Matrix.Translation(-wr))
-    finish(hand, M_SKIN)
+HEM, PANT_TOP, ANK = 0.872, 0.905, 0.165
+def jacket_off(c):
+    ax = abs(c.x)
+    if ax > 0.215 and c.z < 1.36:                              # рукав: свободный, с манжетой
+        t = (Vector((ax, c.y, c.z)) - EL).dot(FD)
+        return 0.020 + 0.010 * sstep(0.10, 0.20, t)
+    chest = sstep(1.05, 1.30, c.z) * (1 - sstep(1.40, 1.47, c.z))
+    return 0.018 + 0.012 * chest + 0.012 * (1 - sstep(HEM, HEM + 0.07, c.z))   # грудь шире, полы чуть расходятся
+jacket = region("SM_Char_Hero_Jacket", lambda c: HEM < c.z < 1.465 and not is_hand(c), jacket_off, M_UNI, smooth_it=8)
+def pants_off(c):
+    baggy = sstep(0.17, 0.27, c.z) * (1 - sstep(0.80, 0.90, c.z))
+    return 0.016 + 0.022 * baggy + 0.010 * (1 - sstep(ANK, ANK + 0.05, c.z))
+pants = region("SM_Char_Hero_Pants", lambda c: ANK < c.z < PANT_TOP and not is_hand(c) and abs(c.x) < 0.26, pants_off, M_PANTS, smooth_it=8)
+hands = region("SM_Char_Hero_Hands", lambda c: is_hand(c), lambda c: 0.0, M_SKIN)
+body = jacket
 
 # обувь: высокие кеды — голенище, носок, тонкая белая подошва, шнуровка
 for s in (1, -1):
-    x = 0.110 * s
+    x = 0.098 * s
     S = Skel()
     hl = S.v((x, 0.040, 0.068), (0.056, 0.052))
     bl = S.v((x, -0.055, 0.060), (0.060, 0.046), hl)
@@ -214,8 +197,28 @@ for s in (1, -1):
             lc.scale = (0.050, 0.008, 0.004); lc.rotation_euler = (math.radians(-25), 0, 0)
             finish(lc, M_SOLE, smooth=False)
 
+
+# ремень: кольцо по сечению штанов (лучи изнутри наружу), видно под краем куртки
+NB = 72; bm = bmesh.new(); ringz = []
+for zz in (HEM - 0.030, HEM + 0.004):
+    row = []
+    for j in range(NB):
+        a = 2 * math.pi * j / NB; dirv = Vector((math.sin(a), -math.cos(a), 0))
+        hit, loc, nrm, *_ = pants.ray_cast(Vector((0, 0.0, zz)), dirv)
+        row.append(bm.verts.new((loc if hit else dirv * 0.15 + Vector((0, 0, zz))) + dirv * 0.006))
+    ringz.append(row)
+for j in range(NB):
+    bm.faces.new((ringz[0][j], ringz[0][(j + 1) % NB], ringz[1][(j + 1) % NB], ringz[1][j]))
+belt = obj_from_bm(bm, "SM_Char_Hero_Belt")
+sol = belt.modifiers.new("THICK", "SOLIDIFY"); sol.thickness = 0.004
+finish(belt, M_BELT)
+hit, loc, nrm, *_ = belt.ray_cast(Vector((0, -1, HEM - 0.013)), Vector((0, 1, 0)))
+bpy.ops.mesh.primitive_cube_add(size=1, location=loc + Vector((0, -0.006, 0)))
+bk = bpy.context.object; bk.name = "SM_Char_Hero_Belt_Buckle"; bk.scale = (0.034, 0.008, 0.026)
+finish(bk, M_SILV, smooth=False)
+
 # ================= шея и голова =================
-bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.047, depth=0.13, location=(0, 0.008, 1.495))
+bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.050, depth=0.16, location=(0, 0.008, 1.48))
 neck = bpy.context.object; neck.name = "SM_Char_Hero_Neck"; finish(neck, M_SKIN)
 
 HEAD_C = Vector((0, -0.008, 1.632)); HEAD_S = Vector((0.093, 0.102, 0.122))
@@ -246,19 +249,19 @@ head = obj_from_bm(bm, "SM_Char_Hero_Head"); finish(head, M_FACE)
 
 for s in (1, -1):  # уши с внутренней прорисовкой
     sfx = "L" if s > 0 else "R"
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=1, location=(0.085 * s, 0.014, 1.616))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=1, location=(0.091 * s, 0.014, 1.616))
     ear = bpy.context.object; ear.name = "SM_Char_Hero_Ear_" + sfx; ear.scale = (0.008, 0.020, 0.028)
     ear.rotation_euler = (0, 0, math.radians(-14 * s)); finish(ear, M_SKIN)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=1, location=(0.089 * s, 0.012, 1.614))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=1, location=(0.096 * s, 0.012, 1.614))
     ei = bpy.context.object; ei.name = "SM_Char_Hero_Ear_Inner_" + sfx; ei.scale = (0.005, 0.011, 0.017)
     ei.rotation_euler = (0, 0, math.radians(-14 * s)); finish(ei, M_EARIN)
 
 # ================= волосы: объёмная шапка + ~30 крупных изогнутых прядей =================
 def hairline(phi):
     c, b = max(0.0, math.cos(phi)), max(0.0, -math.cos(phi))
-    return -0.14 + 0.64 * c ** 3 - 0.62 * b
+    return 0.02 + 0.48 * c ** 3 - 0.70 * b ** 1.5
 def cap_off(z):
-    return 0.006 + 0.020 * max(0.0, z) ** 1.3
+    return 0.010 + 0.040 * max(0.0, z) ** 1.2          # объём растёт к макушке
 NU, NV = 256, 120
 bm = bmesh.new(); grid = []
 for iu in range(NU):
@@ -276,7 +279,7 @@ cap = obj_from_bm(bm, "SM_Char_Hero_Hair_Cap")
 cap.data.materials.append(M_HAIR); cap.data.materials.append(M_UNDER)
 for p in cap.data.polygons:
     n = p.center - HEAD_C; n = Vector((n.x / HEAD_S.x, n.y / HEAD_S.y, n.z / HEAD_S.z)).normalized()
-    if (n.z < 0.36 and abs(n.x) > 0.55 and n.y > -0.60) or (n.z < 0.05 and n.y > 0.2): p.material_index = 1  # андеркат: над ухом и затылок
+    if (n.z < 0.24 and abs(n.x) > 0.78 and -0.30 < n.y < 0.50) or (n.z < -0.05 and n.y > 0.35): p.material_index = 1  # андеркат: узкая полоса над ухом + низ затылка
 finish(cap, None); to_col(cap, C_HAIR)
 
 def scalp(theta, phi):
@@ -308,53 +311,46 @@ def lock(bm, base, dirv, bend, L, w, sides=5, steps=7):
     bm.faces.new(list(reversed(rings[0])))
 
 bm = bmesh.new(); UP = Vector((0, 0, 1))
-plan = []
-for k in range(6):                                     # макушка: высокие тонкие шипы «пламенем»
-    plan.append((math.radians(12), k * 2 * math.pi / 6 + 0.4, 0.15, 0.068, 0.021))
-for k in range(14):                                    # верхнее кольцо
-    plan.append((math.radians(32), k * 2 * math.pi / 14 + 0.2, 0.40, 0.064, 0.020))
-for k in range(18):                                    # нижнее кольцо: вверх, чуть наружу
-    phi = k * 2 * math.pi / 18
-    if math.cos(phi) > 0.85: continue
-    plan.append((math.radians(55), phi, 0.65, 0.056, 0.020))
-for k in range(16):                                    # боковое/заднее кольцо над андеркатом
-    phi = k * 2 * math.pi / 16 + 0.2
-    if math.cos(phi) > 0.5: continue
-    plan.append((math.radians(70), phi, 0.75, 0.045, 0.018))
-for k in range(13):                                    # чёлка: короткая, острая, вверх-вперёд
-    phi = (k - 6) * 0.15
-    plan.append((math.radians(55), phi, -1.0, 0.050, 0.022))
-for theta, phi, outw, L, w in plan:
+def spike(theta, phi, L, w, up=0.55, jit=0.12):
+    """крупный шип, растущий от объёма наружу и вверх (веером, как в референсе)."""
     base, nrm = scalp(theta, phi)
+    dirv = (nrm * (1 - up) + UP * up + Vector((random.uniform(-jit, jit), random.uniform(-jit, jit), 0))).normalized()
+    lock(bm, base - nrm * 0.014, dirv, (UP * 0.15 + nrm * 0.10), L * random.uniform(0.80, 1.15), w * random.uniform(0.9, 1.1), sides=6)
+spike(0.0, 0.0, 0.070, 0.034, up=1.0)
+for theta, n, L, w, up in ((0.30, 7, 0.070, 0.034, 0.75), (0.62, 12, 0.068, 0.034, 0.50), (0.95, 16, 0.062, 0.032, 0.30),
+                          (1.22, 18, 0.052, 0.028, 0.15)):
+    for k in range(n):
+        phi = 2 * math.pi * (k + 0.5 * (n % 2)) / n + random.uniform(-0.1, 0.1)
+        nz = math.cos(theta); fr = math.cos(phi)
+        if theta > 0.9 and fr > 0.55: continue                       # спереди — место чёлки
+        if theta > 1.1 and abs(math.sin(phi)) > 0.85: L2 = L * 0.6     # над андеркатом короче
+        else: L2 = L
+        spike(theta, phi, L2, w, up)
+for k in range(11):                                                  # чёлка: рваные острые пряди вниз до бровей
+    phi = (k - 5) * 0.15 + random.uniform(-0.03, 0.03)
+    base, nrm = scalp(math.radians(54), phi)
     horiz = Vector((math.sin(phi), -math.cos(phi), 0))
-    if outw < 0:   # чёлка: вперёд и вниз на лоб
-        dirv = (horiz * 0.55 + UP * 0.80).normalized(); bend = UP * 0.2 - horiz * 0.1
-    else:
-        dirv = (UP * max(0.3, 1 - outw * 0.5) + horiz * outw + Vector((0, 0.18, 0))).normalized()
-        bend = UP * 0.25 + Vector((0, 0.10, 0))
-    dirv = (dirv + Vector((random.uniform(-.08, .08), random.uniform(-.08, .08), 0))).normalized()
-    L *= random.uniform(0.62, 0.82); w *= random.uniform(0.9, 1.1)
-    lock(bm, base - nrm * 0.012, dirv, bend, L, w, sides=6)
-for i in range(90):                                    # мелкие пряди между крупными
-    theta = random.uniform(0.15, 1.05); phi = random.uniform(0, 2 * math.pi)
-    if math.cos(phi) > 0.6 and theta > 0.85: continue
-    base, nrm = scalp(theta, phi); horiz = Vector((math.sin(phi), -math.cos(phi), 0))
-    dirv = (UP * (1 - theta * 0.6) + horiz * theta * 1.0).normalized()
-    lock(bm, base - nrm * 0.008, (dirv + UP * 0.5).normalized(), UP * 0.2, random.uniform(0.032, 0.048), random.uniform(0.014, 0.018), sides=5, steps=5)
+    dirv = (-UP * 0.80 + horiz * 0.55).normalized()
+    L = (0.050 if k % 2 == 0 else 0.038) * (1 - 0.25 * abs(k - 5) / 5)
+    lock(bm, base - nrm * 0.010 + UP * 0.012, dirv, horiz * 0.35 + UP * 0.05, L, 0.022, sides=6)
+for i in range(70):                                                  # мелкие шипы между крупными
+    theta = random.uniform(0.15, 1.15); phi = random.uniform(0, 2 * math.pi)
+    if math.cos(phi) > 0.55 and theta > 0.85: continue
+    spike(theta, phi, 0.036, 0.020, up=0.4, jit=0.2)
 spikes = obj_from_bm(bm, "SM_Char_Hero_Hair_Locks")
 finish(spikes, M_HAIR, smooth=True); to_col(spikes, C_HAIR)
 
 # ================= воротник-стойка формы =================
-bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.060, depth=0.05, location=(0, 0.010, 1.420))
+bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.062, depth=0.05, location=(0, 0.010, 1.450))
 col_ = bpy.context.object; col_.name = "SM_Char_Hero_Collar_Stand"; finish(col_, M_UNI)
 
 # ================= капюшон-шарф: ткань со складками, V на груди =================
 def hood_ring(s, phi):
     """s: 0 — нижний край на плечах/груди, 1 — верх у челюсти. phi=0 спереди."""
     front = max(0.0, math.cos(phi)); back = max(0.0, -math.cos(phi))
-    rx = 0.135 - 0.068 * s + 0.030 * math.sin(math.pi * s)
-    ry = 0.110 - 0.052 * s + 0.028 * math.sin(math.pi * s)
-    z = 1.355 + 0.140 * s - 0.035 * front ** 4 * (1 - s) ** 1.2 + 0.030 * back * s
+    rx = 0.150 - 0.088 * s + 0.030 * math.sin(math.pi * s)
+    ry = 0.118 - 0.060 * s + 0.026 * math.sin(math.pi * s)
+    z = 1.405 + 0.105 * s - 0.035 * front ** 4 * (1 - s) ** 1.2 + 0.030 * back * s
     fold = 0.010 * (1 - abs(math.sin(4.5 * phi + 1.2 * s))) * math.sin(math.pi * min(1, s * 1.2 + 0.1)) + 0.004 * math.sin(4 * phi + 1.3)
     r = 1 + fold / 0.1
     return Vector((math.sin(phi) * rx * r, -math.cos(phi) * ry * r + 0.012, z + 0.010 * math.sin(6 * phi) * s))
@@ -374,7 +370,7 @@ for vt in bm.verts:
     x, y, z = vt.co
     a = math.atan2(z, x)
     vt.co = Vector((x * 0.100 * (1 + 0.06 * math.sin(7 * a)), 0.035 * y + 0.008 * math.sin(5 * x + 3 * z), z * 0.070))
-    vt.co += Vector((0, 0.112, 1.340 - 0.02 * (1 - abs(x))))
+    vt.co += Vector((0, 0.130, 1.395 - 0.02 * (1 - abs(x))))
 hb = obj_from_bm(bm, "SM_Char_Hero_Hood_Back"); finish(hb, M_HOOD)
 
 # ================= пуговицы =================
@@ -386,7 +382,7 @@ for i, z in enumerate((1.20, 1.06)):
         b = bpy.context.object; b.name = f"SM_Char_Hero_Button_{i+1:02d}"; finish(b, M_GOLD, smooth=False)
 
 # ================= рисованные складки на одежде (штрихи по поверхности) =================
-def surface_stroke(name, obj, pts, width, look=Vector((0, 1, 0))):
+def surface_stroke(name, obj, pts, width, look=Vector((0, 1, 0)), lift=0.0025):
     """кистевой штрих: точки (x,z) проецируются лучом на поверхность, лента с сужением к концам."""
     hits = []
     for x, z in pts:
@@ -399,7 +395,7 @@ def surface_stroke(name, obj, pts, width, look=Vector((0, 1, 0))):
         t = i / (len(hits) - 1)
         tg = (hits[min(i + 1, len(hits) - 1)][0] - hits[max(i - 1, 0)][0]).normalized()
         sd = tg.cross(n).normalized(); w = width * (0.15 + 0.85 * math.sin(math.pi * t))
-        L.append(bm.verts.new(p + n * 0.0025 + sd * w / 2)); Rr.append(bm.verts.new(p + n * 0.0025 - sd * w / 2))
+        L.append(bm.verts.new(p + n * lift + sd * w / 2)); Rr.append(bm.verts.new(p + n * lift - sd * w / 2))
     for i in range(len(hits) - 1): bm.faces.new((L[i], L[i + 1], Rr[i + 1], Rr[i]))
     o = obj_from_bm(bm, name); o.data.materials.append(M_INKS); to_col(o, C_INK)
 
@@ -412,7 +408,7 @@ def arc(c, a, b, bulge, n=8):
     return out
 from mathutils import Vector as V2
 FRONT = Vector((0, 1, 0)); BACK = Vector((0, -1, 0))
-surface_stroke("INK_Jacket_Placket", body, [(0.006, z) for z in [1.37 - i * 0.025 for i in range(20)]], 0.0035)
+surface_stroke("INK_Jacket_Placket", jacket, [(0.006, z) for z in [1.40 - i * 0.025 for i in range(20)]], 0.0035)
 for s in (1, -1):
     sh, el, wr = arm(s)
     d2 = V2((wr.x - el.x, wr.z - el.z)).normalized(); pr = V2((d2.y, -d2.x)) * s
@@ -422,20 +418,24 @@ for s in (1, -1):
         surface_stroke(f"INK_Elbow_{s}_{k}", body, arc(c, pr * 0.05, -pr * 0.02, 0.010 + 0.004 * k), 0.0032 - 0.0006 * k)
     w2 = V2((wr.x, wr.z))
     surface_stroke(f"INK_Cuff_{s}", body, arc(w2 - d2 * 0.045, pr * 0.06, -pr * 0.06, -0.006), 0.0030)
-    surface_stroke(f"INK_Armpit_{s}", body, [(0.17 * s, 1.24), (0.175 * s, 1.20), (0.170 * s, 1.15)], 0.0028)
+    surface_stroke(f"INK_Armpit_{s}", jacket, [(0.17 * s, 1.24), (0.175 * s, 1.20), (0.170 * s, 1.15)], 0.0028)
     for k in range(3):                                        # диагональные «клинья» на рукаве
         c = V2((sh.x, sh.z)) + (V2((el.x, el.z)) - V2((sh.x, sh.z))) * (0.35 + 0.18 * k)
         surface_stroke(f"INK_Sleeve_{s}_{k}", body, [(c.x - 0.030 * s, c.y + 0.012), (c.x, c.y - 0.004), (c.x + 0.020 * s, c.y - 0.020)], 0.0030)
     for k in range(2):                                        # клинья на бедре
         zz = 0.74 - 0.08 * k
-        surface_stroke(f"INK_ThighWedge_{s}_{k}", body, [(0.150 * s, zz + 0.03), (0.120 * s, zz), (0.090 * s, zz - 0.035)], 0.0030)
+        surface_stroke(f"INK_ThighWedge_{s}_{k}", pants, [(0.140 * s, zz + 0.03), (0.110 * s, zz), (0.080 * s, zz - 0.035)], 0.0030)
     for k, zz in enumerate((0.515, 0.485, 0.455)):           # складки под коленом
-        c = V2((0.106 * s, zz))
-        surface_stroke(f"INK_Knee_{s}_{k}", body, arc(c, V2((-0.075, 0.01 * k)), V2((0.06, -0.008)), -0.010 - 0.003 * k), 0.0032)
+        c = V2((0.080 * s, zz))
+        surface_stroke(f"INK_Knee_{s}_{k}", pants, arc(c, V2((-0.075, 0.01 * k)), V2((0.06, -0.008)), -0.010 - 0.003 * k), 0.0032)
     for k, xx in enumerate((-0.045, -0.012, 0.030)):         # сборка штанины над ботинком
-        surface_stroke(f"INK_PantCuff_{s}_{k}", body, [(0.112 * s + xx, 0.33), (0.112 * s + xx * 1.1, 0.30), (0.112 * s + xx * 0.9, 0.27)], 0.0028)
-    surface_stroke(f"INK_Thigh_{s}", body, [(0.05 * s, 0.80), (0.07 * s, 0.74), (0.08 * s, 0.68)], 0.0028)
-surface_stroke("INK_Back_Seam", body, [(0.0, z) for z in [1.30 - i * 0.03 for i in range(14)]], 0.0030, look=BACK)
+        surface_stroke(f"INK_PantCuff_{s}_{k}", pants, [(0.085 * s + xx, 0.30), (0.085 * s + xx * 1.1, 0.27), (0.085 * s + xx * 0.9, 0.24)], 0.0028)
+    surface_stroke(f"INK_Thigh_{s}", pants, [(0.05 * s, 0.80), (0.07 * s, 0.74), (0.08 * s, 0.68)], 0.0028)
+for k, (pts, w) in enumerate((([(-0.11, 1.430), (-0.05, 1.418), (0.02, 1.425), (0.09, 1.445)], 0.0050),   # складки капюшона
+                               ([(-0.08, 1.470), (-0.03, 1.458), (0.03, 1.462)], 0.0040),
+                               ([(0.05, 1.495), (0.09, 1.470), (0.11, 1.440)], 0.0040))):
+    surface_stroke(f"INK_Hood_Fold_{k}", hood, pts, w, lift=0.010)
+surface_stroke("INK_Back_Seam", jacket, [(0.0, z) for z in [1.36 - i * 0.03 for i in range(14)]], 0.0030, look=BACK)
 
 # ================= голова крупнее (~1/7 роста): масштаб от подбородка =================
 PIV = Vector((0, 0, 1.53)); HM = Matrix.Translation(PIV) @ Matrix.Scale(1.28, 4) @ Matrix.Translation(-PIV)
@@ -460,7 +460,7 @@ def lineset(name, thick, taper_min, **sel):
     pts = tm.curve.curves[0].points; pts[0].location = (0, 0); pts[1].location = (1, 0); pts.new(0.5, 1.0); tm.curve.update()
     nm = st.geometry_modifiers.new("hand", "PERLIN_NOISE_1D"); nm.frequency = 6; nm.amplitude = 0.5
     return ls
-lo = lineset("Outer", 11.0, 0.55, select_silhouette=True, select_border=True, select_external_contour=True, select_contour=True)
+lo = lineset("Outer", 13.0, 0.55, select_silhouette=True, select_border=True, select_external_contour=True, select_contour=True)
 lo.select_by_collection = True; lo.collection = C_INK; lo.collection_negation = "EXCLUSIVE"
 li = lineset("Inner", 2.6, 0.3, select_crease=True)
 li.select_by_collection = True; li.collection = C_HAIR   # внутренние штрихи только в волосах

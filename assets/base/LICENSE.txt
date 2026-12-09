@@ -1,0 +1,3 @@
+base_body_male_stylized.blend — из Blender Studio «Human Base Meshes» bundle v1.4.1
+https://www.blender.org/download/demo/asset-bundles/human-base-meshes/
+Лицензия: CC0 1.0 (общественное достояние).
