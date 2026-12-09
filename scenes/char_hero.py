@@ -259,7 +259,7 @@ def hairline(phi):
     return -0.14 + 0.64 * c ** 3 - 0.62 * b
 def cap_off(z):
     return 0.006 + 0.020 * max(0.0, z) ** 1.3
-NU, NV = 128, 40
+NU, NV = 256, 120
 bm = bmesh.new(); grid = []
 for iu in range(NU):
     phi = 2 * math.pi * iu / NU; zh = hairline(phi); row = []
@@ -321,9 +321,9 @@ for k in range(16):                                    # боковое/задн
     phi = k * 2 * math.pi / 16 + 0.2
     if math.cos(phi) > 0.5: continue
     plan.append((math.radians(70), phi, 0.75, 0.045, 0.018))
-for k in range(9):                                     # чёлка: короткая, острая, вверх-вперёд
-    phi = (k - 4) * 0.19
-    plan.append((math.radians(44), phi, -1.0, 0.045, 0.018))
+for k in range(13):                                    # чёлка: короткая, острая, вверх-вперёд
+    phi = (k - 6) * 0.15
+    plan.append((math.radians(55), phi, -1.0, 0.050, 0.022))
 for theta, phi, outw, L, w in plan:
     base, nrm = scalp(theta, phi)
     horiz = Vector((math.sin(phi), -math.cos(phi), 0))
@@ -352,9 +352,9 @@ col_ = bpy.context.object; col_.name = "SM_Char_Hero_Collar_Stand"; finish(col_,
 def hood_ring(s, phi):
     """s: 0 — нижний край на плечах/груди, 1 — верх у челюсти. phi=0 спереди."""
     front = max(0.0, math.cos(phi)); back = max(0.0, -math.cos(phi))
-    rx = 0.135 - 0.060 * s + 0.034 * math.sin(math.pi * s)
-    ry = 0.110 - 0.045 * s + 0.032 * math.sin(math.pi * s)
-    z = 1.360 + 0.170 * s - 0.030 * front ** 4 * (1 - s) ** 1.2 + 0.020 * back * s
+    rx = 0.135 - 0.068 * s + 0.030 * math.sin(math.pi * s)
+    ry = 0.110 - 0.052 * s + 0.028 * math.sin(math.pi * s)
+    z = 1.355 + 0.140 * s - 0.035 * front ** 4 * (1 - s) ** 1.2 + 0.030 * back * s
     fold = 0.010 * (1 - abs(math.sin(4.5 * phi + 1.2 * s))) * math.sin(math.pi * min(1, s * 1.2 + 0.1)) + 0.004 * math.sin(4 * phi + 1.3)
     r = 1 + fold / 0.1
     return Vector((math.sin(phi) * rx * r, -math.cos(phi) * ry * r + 0.012, z + 0.010 * math.sin(6 * phi) * s))
