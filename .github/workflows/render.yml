@@ -19,9 +19,6 @@ on:
         description: "Сэмплы Cycles"
         required: false
         default: "32"
-  push:
-    branches: ["**"]
-    paths: ["scenes/**", ".github/workflows/render.yml", "tools/**"]
 
 env:
   BLENDER_VERSION: "5.3.1"

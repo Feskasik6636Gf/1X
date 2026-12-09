@@ -9,6 +9,6 @@
 
 ## Рендер — только через GitHub Actions
 - Сцены — bpy-скрипты в `scenes/` (или `.blend`).
-- Workflow `.github/workflows/render.yml`: Blender 5.3.1, авто-запуск при push в `scenes/`, ручной запуск с параметрами (scene, engine, frames, samples).
+- Workflow `.github/workflows/render.yml`: Blender 5.3.1, запуск только вручную с параметрами (scene, engine, frames, samples).
 - Результат: артефакт `render-N` (`frames/*.png` + `render.mp4`).
 - Локально (в облачной сессии) — только быстрые превью 1–3 кадра: `bash tools/render.sh blender scenes/X.py CYCLES 1 16 <out>`.
