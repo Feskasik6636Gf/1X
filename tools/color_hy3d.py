@@ -48,6 +48,7 @@ def zone(c):
     if c.z > -0.27 and abs(c.x - FX) < 0.27 and c.y < NY + 0.10: return "skin"   # рот, подбородок, челюсть
     if c.z > -0.30 and r < 0.37 and c.y < NY + 0.12: return "skin"                       # бока челюсти
     if c.z > -0.46 and r < 0.20: return "skin"                       # шея внутри капюшона                         # шея внутри капюшона
+    if c.y > NY + 0.10 and c.z < -0.30: return "jacket"              # спина: капюшон только у шеи
     if r < 0.47 and c.z > -0.66: return "hood"                       # красное кольцо вокруг шеи, как в референсе
     return "jacket"
 lin = lambda c: tuple(x ** 2.2 for x in c)
@@ -81,11 +82,11 @@ def toon(name, lit, shade, tex=None, rim=0.2):
         L.new(k.outputs[0], ad.inputs["Factor"]); L.new(col, ad.inputs[6]); ad.inputs[7].default_value = (*lin((1.0, 0.80, 0.62)), 1); col = ad.outputs[2]
     L.new(col, em.inputs["Color"]); L.new(em.outputs[0], out.inputs["Surface"])
     m["lit"] = lit; return m
-PAL = {"hair":   ("MAT_Hair_Toon_Pink", (0.71, 0.54, 0.66), (0.48, 0.33, 0.44), None, 0.15),
-       "under":  ("MAT_Hair_Toon_Undercut", (0.23, 0.165, 0.21), (0.15, 0.10, 0.14), None, 0),
-       "skin":   ("MAT_Skin_Toon_Face", (0.97, 0.85, 0.77), (0.79, 0.64, 0.69), FACE_TEX, 0.15),
-       "hood":   ("MAT_Fabric_Toon_Hood_Red", (0.72, 0.15, 0.16), (0.46, 0.10, 0.13), None, 0.25),
-       "jacket": ("MAT_Fabric_Toon_Uniform_Navy", (0.149, 0.169, 0.271), (0.078, 0.086, 0.157), None, 0)}
+PAL = {"hair":   ("MAT_Hair_Toon_Pink", (0.62, 0.46, 0.56), (0.42, 0.27, 0.36), None, 0.15),
+       "under":  ("MAT_Hair_Toon_Undercut", (0.30, 0.18, 0.19), (0.20, 0.12, 0.13), None, 0),
+       "skin":   ("MAT_Skin_Toon_Face", (0.955, 0.82, 0.72), (0.72, 0.54, 0.56), FACE_TEX, 0.15),
+       "hood":   ("MAT_Fabric_Toon_Hood_Red", (0.80, 0.23, 0.25), (0.47, 0.15, 0.18), None, 0.25),
+       "jacket": ("MAT_Fabric_Toon_Uniform_Navy", (0.27, 0.25, 0.36), (0.15, 0.14, 0.22), None, 0)}
 DBG = {"hair": (1, 0.3, 0.8), "under": (0.1, 0.1, 0.1), "skin": (1, 0.85, 0.7), "hood": (1, 0, 0), "jacket": (0, 0, 1)}
 order = list(PAL)
 for z in order:
@@ -116,15 +117,55 @@ rm = cloth.modifiers.new("REMESH", "REMESH"); rm.mode = "VOXEL"; rm.voxel_size =
 sm = cloth.modifiers.new("SMOOTH", "SMOOTH"); sm.factor = 0.8; sm.iterations = 6
 for md in list(cloth.modifiers): bpy.ops.object.modifier_apply(modifier=md.name)
 for f in cloth.data.polygons:
-    f.material_index = order.index("hood" if zone(f.center) == "hood" or zone(f.center) == "skin" else "jacket"); f.use_smooth = True
+    zc = zone(f.center)
+    if f.normal.y > 0.2 and f.center.z < -0.40: zc = "jacket"            # спина низом — только куртка
+    f.material_index = order.index("hood" if zc in ("hood", "skin") else "jacket"); f.use_smooth = True
+
+# ---------- проекция кадра конкурента (если задан REF_PROJ="картинка,s,px,pz") ----------
+RP = os.environ.get("REF_PROJ")
+if RP:
+    img_path, S_, PX_, PZ_ = RP.split(","); S_, PX_, PZ_ = float(S_), float(PX_), float(PZ_)
+    img = bpy.data.images.load(img_path); IW, IH = img.size
+    pm = bpy.data.materials.new("MAT_Ref_Projection")
+    if not pm.node_tree: pm.use_nodes = True
+    N, L = pm.node_tree.nodes, pm.node_tree.links; N.clear()
+    ti = N.new("ShaderNodeTexImage"); ti.image = img; ti.interpolation = "Cubic"
+    uvn = N.new("ShaderNodeUVMap"); uvn.uv_map = "RefUV"; L.new(uvn.outputs["UV"], ti.inputs["Vector"])
+    em = N.new("ShaderNodeEmission"); out = N.new("ShaderNodeOutputMaterial")
+    L.new(ti.outputs["Color"], em.inputs["Color"]); L.new(em.outputs[0], out.inputs["Surface"]); pm["lit"] = (1, 1, 1)
+    import numpy as np
+    PIX = np.array(img.pixels[:], dtype=np.float32).reshape(IH, IW, 4)     # снизу вверх, linear? — sRGB-байты /255
+    def is_bg(px_, py_):
+        r, g, b = PIX[IH - 1 - int(py_), int(px_), :3]
+        return min(r, g, b) > 0.50 and (r - b) < 0.12                   # светлый серо-голубой фон/стена
+    dg = bpy.context.evaluated_depsgraph_get()
+    def img_px(c): return PX_ + (c.x - FX) / S_, PZ_ - (c.z - EYE_Z) / S_
+    for ob in (o, cloth):
+        ob.data.materials.append(pm); pi = len(ob.data.materials) - 1
+        bm2 = bmesh.new(); bm2.from_mesh(ob.data); bm2.normal_update()
+        ruv = bm2.loops.layers.uv.new("RefUV")
+        for f in bm2.faces:
+            for lp in f.loops:
+                px_, py_ = img_px(lp.vert.co); lp[ruv].uv = (px_ / IW, 1 - py_ / IH)
+            c = f.calc_center_median(); px_, py_ = img_px(c)
+            if f.normal.y > -0.20: continue                                   # к камере боком/спиной
+            if not (2 < px_ < IW - 2 and 2 < py_ < IH - 2): continue          # вне кадра
+            if px_ < 300 and py_ > 370: continue                              # там в кадре размытая рука
+            if f.material_index != order.index("skin") and (is_bg(px_, py_) or any(is_bg(*img_px(v.co)) for v in f.verts)): continue  # фон по краю силуэта (белки глаз не трогаем)
+            hit, loc, *_ = sc.ray_cast(dg, Vector((c.x, -5, c.z)), Vector((0, 1, 0)))
+            if hit and (loc - c).length < 0.02: f.material_index = pi
+        bm2.to_mesh(ob.data); bm2.free()
+        ob.data.uv_layers.active = ob.data.uv_layers["UVMap"] if "UVMap" in ob.data.uv_layers else ob.data.uv_layers[0]
+    print("projected", sum(1 for f in o.data.polygons if f.material_index == len(o.data.materials) - 1),
+          sum(1 for f in cloth.data.polygons if f.material_index == len(cloth.data.materials) - 1))
 
 # ---------- обводка ----------
 sc.render.use_freestyle = True; sc.render.line_thickness_mode = "RELATIVE"
 vl = sc.view_layers[0]; vl.use_freestyle = True; fs = vl.freestyle_settings; fs.crease_angle = math.radians(120)
 for ls in list(fs.linesets): fs.linesets.remove(ls)
 ls = fs.linesets.new("Outer"); ls.select_by_visibility = True
-for k in ("select_silhouette", "select_border", "select_external_contour", "select_material_boundary"): setattr(ls, k, True)
-for k in ("select_crease", "select_contour"): setattr(ls, k, False)
+for k in ("select_silhouette", "select_border", "select_external_contour"): setattr(ls, k, True)
+for k in ("select_crease", "select_contour", "select_material_boundary"): setattr(ls, k, False)
 st = bpy.data.linestyles.new("LS_Outer"); ls.linestyle = st; st.color = lin((0.165, 0.10, 0.10)); st.thickness = 4.0; st.caps = "ROUND"
 tm = st.thickness_modifiers.new("taper", "ALONG_STROKE"); tm.mapping = "CURVE"; tm.value_min = 0.5; tm.value_max = 1.0
 p = tm.curve.curves[0].points; p[0].location = (0, 0); p[1].location = (1, 0); p.new(0.5, 1.0); tm.curve.update()
