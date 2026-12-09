@@ -1,0 +1,72 @@
+name: Blender Render
+
+on:
+  workflow_dispatch:
+    inputs:
+      scene:
+        description: "Скрипт сцены в scenes/ (например demo.py)"
+        required: true
+        default: "demo.py"
+      engine:
+        description: "Движок: CYCLES или BLENDER_EEVEE"
+        required: true
+        default: "CYCLES"
+      frames:
+        description: "Кадры: 1 (один кадр) или 1-120 (анимация)"
+        required: true
+        default: "1-48"
+      samples:
+        description: "Сэмплы Cycles"
+        required: false
+        default: "32"
+  push:
+    branches: ["**"]
+    paths: ["scenes/**", ".github/workflows/render.yml", "tools/**"]
+
+env:
+  BLENDER_VERSION: "5.3.1"
+  BLENDER_SERIES: "5.3"
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Системные библиотеки (EGL/Mesa для EEVEE)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libegl1 libgl1 libglx-mesa0 libegl-mesa0 mesa-vulkan-drivers \
+            libxi6 libxxf86vm1 libxfixes3 libxrender1 libsm6 libxkbcommon0 ffmpeg
+
+      - name: Кэш Blender
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: blender-${{ env.BLENDER_VERSION }}
+
+      - name: Скачать Blender
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/blender
+          curl -sSL https://download.blender.org/release/Blender${BLENDER_SERIES}/blender-${BLENDER_VERSION}-linux-x64.tar.xz \
+            | tar xJ -C ~/blender --strip-components=1
+
+      - name: Рендер
+        env:
+          SCENE: ${{ inputs.scene || 'demo.py' }}
+          ENGINE: ${{ inputs.engine || 'CYCLES' }}
+          FRAMES: ${{ inputs.frames || '1-48' }}
+          SAMPLES: ${{ inputs.samples || '32' }}
+        run: |
+          ~/blender/blender --version | head -1
+          bash tools/render.sh ~/blender/blender "scenes/$SCENE" "$ENGINE" "$FRAMES" "$SAMPLES" out
+
+      - name: Загрузить результат
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-${{ github.run_number }}
+          path: out/
+          retention-days: 14
