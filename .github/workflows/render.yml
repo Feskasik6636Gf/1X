@@ -19,6 +19,10 @@ on:
         description: "Сэмплы Cycles"
         required: false
         default: "32"
+      denoise:
+        description: "Шумодав (1/0). Для аниме-заливки — 0"
+        required: false
+        default: "1"
 
 env:
   BLENDER_VERSION: "5.3.1"
@@ -57,8 +61,10 @@ jobs:
           ENGINE: ${{ inputs.engine || 'CYCLES' }}
           FRAMES: ${{ inputs.frames || '1-48' }}
           SAMPLES: ${{ inputs.samples || '32' }}
+          RENDER_DENOISE: ${{ inputs.denoise || '1' }}
         run: |
           ~/blender/blender --version | head -1
+          mkdir -p out && export SAVE_BLEND="$PWD/out/scene.blend"
           bash tools/render.sh ~/blender/blender "scenes/$SCENE" "$ENGINE" "$FRAMES" "$SAMPLES" out
 
       - name: Загрузить результат

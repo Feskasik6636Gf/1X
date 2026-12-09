@@ -11,6 +11,10 @@ else ARGS=(--factory-startup --python "$SCENE" --python tools/apply_settings.py)
 if [[ "$START" != "$END" ]]; then
   FPS=$("$BL" -b "${ARGS[@]}" --python-expr "import bpy;print('FPS=',bpy.context.scene.render.fps)" 2>/dev/null | grep -o 'FPS= [0-9]*' | awk '{print $2}' || echo 24)
   ffmpeg -y -loglevel error -framerate "${FPS:-24}" -start_number "$START" -i "$OUT/frames/f_%04d.png" \
-    -c:v libx264 -pix_fmt yuv420p -crf 18 -movflags +faststart "$OUT/render.mp4"
+    -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -pix_fmt yuv420p -crf 18 -movflags +faststart "$OUT/render.mp4"
+fi
+N=$(ls "$OUT/frames" | wc -l)
+if [[ "$N" -ge 2 && "$N" -le 9 ]]; then  # ракурсы → один лист
+  ffmpeg -y -loglevel error -framerate 1 -start_number "$START" -i "$OUT/frames/f_%04d.png" -vf "tile=${N}x1" -frames:v 1 "$OUT/sheet.png"
 fi
 ls -la "$OUT" "$OUT/frames" | head -20
