@@ -238,9 +238,9 @@ for s in (1, -1):  # уши с внутренней прорисовкой
 # ================= волосы: объёмная шапка + ~30 крупных изогнутых прядей =================
 def hairline(phi):
     c, b = max(0.0, math.cos(phi)), max(0.0, -math.cos(phi))
-    return -0.12 + 0.58 * c ** 1.5 - 0.62 * b
+    return -0.14 + 0.60 * c ** 3 - 0.62 * b
 def cap_off(z):
-    return 0.006 + 0.040 * max(0.0, z) ** 1.3
+    return 0.006 + 0.028 * max(0.0, z) ** 1.3
 NU, NV = 128, 40
 bm = bmesh.new(); grid = []
 for iu in range(NU):
@@ -258,7 +258,7 @@ cap = obj_from_bm(bm, "SM_Char_Hero_Hair_Cap")
 cap.data.materials.append(M_HAIR); cap.data.materials.append(M_UNDER)
 for p in cap.data.polygons:
     n = p.center - HEAD_C; n = Vector((n.x / HEAD_S.x, n.y / HEAD_S.y, n.z / HEAD_S.z)).normalized()
-    if n.z < 0.06 and n.y > -0.55: p.material_index = 1     # андеркат: короткая полоса на висках и затылке
+    if (n.z < 0.32 and abs(n.x) > 0.42 and n.y > -0.80) or (n.z < 0.05 and n.y > 0.2): p.material_index = 1  # андеркат: виски и затылок
 finish(cap, None); to_col(cap, C_HAIR)
 
 def scalp(theta, phi):
@@ -311,7 +311,7 @@ for theta, phi, outw, L, w in plan:
         dirv = (UP * (1 - outw * 0.6) + horiz * outw + Vector((0, 0.05, 0))).normalized()
         bend = UP * (0.25 - 0.1 * outw) + horiz * 0.15
     dirv = (dirv + Vector((random.uniform(-.08, .08), random.uniform(-.08, .08), 0))).normalized()
-    L *= random.uniform(0.85, 1.12); w *= random.uniform(0.9, 1.1)
+    L *= random.uniform(0.75, 0.98); w *= random.uniform(0.9, 1.1)
     lock(bm, base - nrm * 0.012, dirv, bend, L, w)
 for i in range(70):                                    # мелкие пряди между крупными
     theta = random.uniform(0.15, 1.05); phi = random.uniform(0, 2 * math.pi)
